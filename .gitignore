@@ -1,0 +1,47 @@
+# Secrets — never commit real credentials
+.env
+.env.prod
+.env.local
+*.env
+*.key
+*.pem
+.streamlit/secrets.toml
+
+# Python
+__pycache__/
+*.py[cod]
+*.pyo
+*.egg-info/
+dist/
+build/
+.venv/
+venv/
+env/
+
+# Runtime-generated data (created when app runs, not source)
+data/cases.json
+data/custom_rules.json
+chroma_db/
+*.db
+
+# Test / coverage artifacts
+.pytest_cache/
+htmlcov/
+.coverage
+coverage.xml
+
+# Logs
+*.log
+
+# IDE
+.vscode/
+.idea/
+*.swp
+*.swo
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Docker volumes
+pgdata/

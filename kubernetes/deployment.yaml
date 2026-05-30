@@ -1,0 +1,186 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: guardium-copilot
+  namespace: security
+  labels:
+    app: guardium-copilot
+    version: "1.0"
+    component: ai-security
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app: guardium-copilot
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxUnavailable: 1
+      maxSurge: 1
+  template:
+    metadata:
+      labels:
+        app: guardium-copilot
+        version: "1.0"
+    spec:
+      serviceAccountName: guardium-sa
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        fsGroup: 1000
+      containers:
+        - name: guardium-copilot
+          image: your-registry/guardium-ai-copilot:latest
+          imagePullPolicy: Always
+          ports:
+            - containerPort: 8501
+              name: streamlit
+          env:
+            - name: DB_HOST
+              valueFrom:
+                secretKeyRef:
+                  name: guardium-secrets
+                  key: db-host
+            - name: DB_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: guardium-secrets
+                  key: db-password
+            - name: LLM_PROVIDER
+              valueFrom:
+                configMapKeyRef:
+                  name: guardium-config
+                  key: llm-provider
+            - name: OLLAMA_BASE_URL
+              valueFrom:
+                configMapKeyRef:
+                  name: guardium-config
+                  key: ollama-url
+            - name: CHROMA_PERSIST_DIR
+              value: /data/chroma
+          volumeMounts:
+            - name: chroma-storage
+              mountPath: /data/chroma
+            - name: log-storage
+              mountPath: /app/logs
+          resources:
+            requests:
+              memory: "512Mi"
+              cpu: "250m"
+            limits:
+              memory: "2Gi"
+              cpu: "1000m"
+          livenessProbe:
+            httpGet:
+              path: /_stcore/health
+              port: 8501
+            initialDelaySeconds: 30
+            periodSeconds: 15
+            failureThreshold: 3
+          readinessProbe:
+            httpGet:
+              path: /_stcore/health
+              port: 8501
+            initialDelaySeconds: 15
+            periodSeconds: 10
+      volumes:
+        - name: chroma-storage
+          persistentVolumeClaim:
+            claimName: chroma-pvc
+        - name: log-storage
+          emptyDir: {}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: guardium-copilot-svc
+  namespace: security
+spec:
+  selector:
+    app: guardium-copilot
+  ports:
+    - name: http
+      port: 80
+      targetPort: 8501
+  type: ClusterIP
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: guardium-copilot-ingress
+  namespace: security
+  annotations:
+    nginx.ingress.kubernetes.io/ssl-redirect: "true"
+    nginx.ingress.kubernetes.io/force-ssl-redirect: "true"
+spec:
+  ingressClassName: nginx
+  tls:
+    - hosts:
+        - guardium-copilot.yourdomain.com
+      secretName: guardium-tls
+  rules:
+    - host: guardium-copilot.yourdomain.com
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: guardium-copilot-svc
+                port:
+                  number: 80
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: chroma-pvc
+  namespace: security
+spec:
+  accessModes:
+    - ReadWriteOnce
+  storageClassName: standard
+  resources:
+    requests:
+      storage: 5Gi
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: guardium-config
+  namespace: security
+data:
+  llm-provider:   "ollama"
+  ollama-url:     "http://ollama-svc:11434"
+  log-level:      "INFO"
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: guardium-sa
+  namespace: security
+---
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: guardium-copilot-hpa
+  namespace: security
+spec:
+  scaleTargetRef:
+    apiVersion: apps/v1
+    kind: Deployment
+    name: guardium-copilot
+  minReplicas: 2
+  maxReplicas: 5
+  metrics:
+    - type: Resource
+      resource:
+        name: cpu
+        target:
+          type: Utilization
+          averageUtilization: 70
+    - type: Resource
+      resource:
+        name: memory
+        target:
+          type: Utilization
+          averageUtilization: 80
